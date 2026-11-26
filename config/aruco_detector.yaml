@@ -1,0 +1,35 @@
+aruco_detector:
+  ros__parameters:
+    use_sim_time: true
+
+    # Topic della camera sinistra della ZED 2i simulata
+    image_topic: /zed/left/image
+    camera_info_topic: /zed/left/camera_info
+
+    # Dizionario del marker aruco_tag.png (verificato: ID 201 riconosciuto solo da questo)
+    dictionary: DICT_ARUCO_ORIGINAL
+
+    # Lato del quadrato nero in metri. aruco_tag.png non ha margine bianco:
+    # il quadrato nero occupa tutto il piano di 0.12 x 0.12 m del modello.
+    marker_size: 0.12
+
+    # ID da considerare. [-1] = tutti gli ID rilevati
+    marker_ids: [-1]
+
+    publish_tf: true            # TF zed_left_camera_frame_optical -> aruco_<id>
+    publish_debug_image: true   # /aruco/debug_image con assi, ID, modo (stereo/mono), distanza, errore
+    tf_prefix: aruco_
+
+    # ---------------------------------------------------------------------------------
+    # Stereo: posa dalla coppia sinistra + destra della ZED
+    # ---------------------------------------------------------------------------------
+    # Con una sola camera la normale del marker vista di fronte ha 6-8 gradi di errore (IPPE).
+    # Con la coppia stereo gli angoli si triangolano e la normale scende a ~0.1-0.4 gradi
+    # (test/test_stereo_pose.py). La base tra le camere si legge dalla TF dell'URDF.
+    # Se il marker non e' visto a destra o la stima non e' coerente -> posa mono.
+    stereo: true
+    right_image_topic: /zed/right/image
+    right_camera_info_topic: /zed/right/camera_info
+    stereo_max_dt: 0.005        # [s] differenza massima tra gli stamp delle due immagini
+    stereo_max_reproj_px: 2.0   # [px] errore di riproiezione oltre il quale lo stereo si scarta
+    stereo_max_side_err: 0.01   # [m] lato triangolato diverso da marker_size di piu': scarto

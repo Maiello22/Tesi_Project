@@ -1,0 +1,203 @@
+inspection_node:
+  ros__parameters:
+    use_sim_time: true
+
+    # Frame e topic
+    base_frame: base_link
+    camera_frame: zed_left_camera_frame_optical   # frame controllato dal CLIK (= tip_link di clik.yaml)
+    markers_topic: /aruco/markers          # pubblicato da aruco_detector.py
+    image_topic: /zed/left/image
+    target_topic: /clik/target_pose
+
+    # ---- 1. Mappatura ----
+    # pose di scansione: camera a scan_radius dall'asse della base e a quota scan_height, con
+    # l'orientamento iniziale, ruotata attorno a Z della base. NON si usa la posa iniziale cosi'
+    # com'e': con initial_positions.yaml (braccio verticale) la camera e' a 0.998 m dalla spalla,
+    # non fattibile (oltre max_reach / senza configurazione IK valida), e il CLIK rifiuterebbe le pose.
+    # in ordine crescente: la base ruota sempre nello stesso verso, senza tornare indietro
+    scan_angles_deg: [-150.0, -120.0, -90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0]
+    scan_radius: 0.45
+    scan_height: 0.75
+    scan_tilt_deg: 5.0        # inclinazione verso il basso della camera in scansione
+    scan_dwell: 1.5           # [s] sosta a ogni posa per raccogliere rilevazioni
+    # ordine delle pose: se una non e' raggiungibile da dove si e' (percorso singolare o ostacolo) si provano le altre, nei due versi,
+    # e quelle rimaste si ritentano piu' tardi da un'altra posizione
+    scan_try_per_step: 3
+    scan_pose_max_attempts: 2
+    scan_via_budget_s: 2.0    # [s reali] tempo massimo della ricerca dei passaggi per ogni posa provata
+    # basculamento: a ogni sosta la camera si inclina ANCORA verso il basso e resta ferma scan_sweep_dwell secondi, per mappare gli
+    # ostacoli bassi e vicini alla base (fuori dal campo visivo della posa dritta). Piu' valori = piu' inclinazioni, in ordine
+    # decrescente; se una non e' fattibile si prova la successiva. [] = nessun basculamento
+    scan_tilt_sweep_deg: [45.0]
+    scan_sweep_dwell: 2.5     # [s] almeno confirm_hits nuvole a publish_rate di obstacle_map_node
+    scan_sweep_return: true   # dopo il basculamento la camera torna alla posa dritta prima di andare alla successiva
+    min_detections: 3         # sotto questa soglia il marker e' un falso positivo
+
+    # ---- 2. Classificazione ----
+    shoulder_height: 0.1625   # spalla UR5e (stessi valori di clik.yaml)
+    max_reach: 1.02           # usato SOLO se use_ik_selection e' false (vecchio controllo sulla distanza)
+
+    # ---- 2b. Selezione della configurazione (ur5e_select.py) ----
+    # Sostituisce il controllo su max_reach: un marker e' fotografabile se per la posa di foto
+    # esiste almeno una configurazione IK valida. Vincoli duri: w >= sel_w_min, giunti entro i
+    # limiti (+-360 gradi meno il margine), gomito/polso/camera sopra sel_z_min, nessuna collisione
+    # (se use_collision), percorso nei giunti senza singolarita'. Tra le soluzioni valide si preferisce
+    # il ramo corrente e si minimizza
+    #   J = sel_alpha * (1 - w / sel_w_ref) + sel_beta * |q - q_attuale|^2
+    # Se la posa non e' fattibile l'esito nel rapporto e' la causa (fuori portata, quasi singolare,
+    # fuori limiti, ostacolo). Pesi e margini sono valori iniziali da tarare in simulazione.
+    use_ik_selection: true    # false = torna al controllo su max_reach
+    sel_w_min: 0.03           # manipolabilita' minima (stessa soglia del DLS in clik.yaml)
+    sel_z_min: 0.0            # [m] gomito, polso e camera sopra questo piano (base z = 0)
+    sel_alpha: 1.0            # peso del termine di manovrabilita'
+    sel_beta: 0.05            # [1/rad^2] peso dello spostamento nei giunti
+    sel_w_ref: 0.08           # manipolabilita' di riferimento (circa il massimo utile)
+    sel_limit_margin_deg: 10.0  # [deg] margine dai limiti dei giunti
+    sel_roll_search: true     # true = prova anche altri roll della camera attorno all'asse ottico
+    sel_roll_max_deg: 60.0    # [deg] roll massimo provato (passo 30); il roll non cambia la perpendicolarita'
+    sel_roll_stage_max_deg: 0.0  # [deg] roll ammesso per scansione, tappe, foto, correzioni e ritorno: 0 = camera sempre dritta
+                              # (immagini non ruotate). sel_roll_max_deg vale solo per le viste oblique
+    sel_w_min_upright: 0.025  # manipolabilita' minima per le pose con camera dritta (scansione, tappe, foto): la foto del 202 con roll 0
+                              # ha w = 0.028, quindi sotto sel_w_min = 0.03 e veniva fotografata ruotata (+60 gradi). Sotto 0.03 il DLS del CLIK
+                              # smorza il moto: la posa e' raggiunta piu' lentamente e con piu' scarto, da controllare nel log. = sel_w_min per tornare a prima
+    sel_roll_fallback_deg: 60.0   # [deg] se con roll 0 la posa NON e' fattibile si prova fino a questo roll (foto ruotata, segnalata
+                              # nel log con 'roll' e con il motivo per cui roll 0 non andava); 0 = mai, la posa resta non fattibile
+    # Il 201 (normale a 30 gradi dalla direzione radiale, r = 1.10 m) non ha NESSUNA soluzione IK a roll 0: la foto ruotata e' geometria, non ostacoli.
+    # Con photo_derotate la foto salvata e' raddrizzata (la originale resta marker_X_originale.png); colonna roll_deg nel rapporto
+    photo_derotate: true
+    sel_path_step_deg: 15.0   # [deg] passo delle pose intermedie lungo il percorso nei giunti
+    # percorso diretto bloccato (collisione o singolarita'): si prova un passaggio intermedio, cioe' una delle configurazioni
+    # raggiunte in scansione (piu' la configurazione iniziale); entrambi i tratti sono controllati come il percorso diretto.
+    # Prima si provano i via_max_candidates candidati migliori, per ciascuno i via_max_tries passaggi piu' vicini nei giunti.
+    # Un passaggio puo' richiedere un giro lungo della base (q1 entro i limiti): il log lo scrive ("passo da una configurazione intermedia")
+    use_via: true
+    via_max_candidates: 3
+    via_max_tries: 4
+    via_budget_s: 6.0              # [s reali] tempo massimo di calcolo per la ricerca dei passaggi in una selezione
+    # fase B: ricontrollo del percorso residuo mentre il braccio si muove, e REPLAN
+    # Quando la mappa degli ostacoli cambia, la parte di percorso ancora da fare e' ricontrollata (stessa soglia di
+    # path_collides). Se un ostacolo nuovo la attraversa, il braccio si ferma PRIMA dell'arresto di sicurezza e la selezione
+    # e' rifatta dalla posa attuale: configurazioni, passaggi intermedi e, se serve, il pianificatore RRT-Connect.
+    predictive_check: true
+    recheck_duty: 4.0              # [-] il prossimo ricontrollo dopo almeno recheck_duty x la durata dell'ultimo (il nodo resta libero >= 80% del tempo)
+    recheck_period_s: 1.0          # [s] intervallo minimo tra due ricontrolli (si ricontrolla solo se la mappa e' cambiata)
+    recheck_steps: 3               # campioni di collisione per ogni tratto del percorso residuo (tratti di circa 15 gradi)
+    replan_max: 2                  # REPLAN per movimento; poi il movimento e' abbandonato (tappa saltata, marker rimandato o perso)
+    replan_use_rrt: true
+    rrt_budget_s: 6.0              # [s reali] tempo massimo del pianificatore in una selezione
+    rrt_max_candidates: 2
+    rrt_step_deg: 12.0
+    # foto rifiutata per il PERCORSO (non per la posa): una sola volta il braccio rientra nella posa di scansione piu' vicina
+    # in azimut al marker e ritenta; il marker resta "rimandato" nel log finche' non e' fotografato o rifiutato di nuovo
+    retry_after_neutral: true
+
+    # ---- 2c. Collisioni (ur5e_collision.py) ----
+    # capsule per i link, inviluppo convesso della ZED (ur5e_zed_points.npy), terreno e cartelli
+    # dei marker stimati. Rifiuta pose e percorsi nei giunti sotto il margine.
+    use_collision: true
+    sign_height_from_marker: true  # palo e cartello di ogni marker nel modello di collisione alla quota del centro del marker stimato
+                              # (false = 0.75 m fissi, valido solo per i marker del vecchio mondo)
+    collision_margin: 0.04    # [m] margine su pose E percorsi (scansione, tappe, oblique, correzioni, ritorno a casa).
+                              # Con camera dritta le pose di foto di 202 e 203 hanno 41 e 48 mm: a 0.05 non sono piu' fattibili
+                              # (servirebbe roll 60 gradi, cioe' foto ruotate). A 0.08 anche le pose di scansione (0.075 m) cadono
+    path_check_steps: 24      # campioni del controllo di collisione lungo ogni percorso nei giunti
+    # ostacoli statici inseriti a mano, in base_link: [x, y, z, sx, sy, sz, yaw_deg, ...] (centro, dimensioni, rotazione
+    # attorno a Z), 7 valori per scatola. Tavoli, pareti, casse, recinzioni. [-1.0] = nessuno
+    obstacle_boxes: [-1.0]
+    # nuvola di punti: la mappa di ostacoli di obstacle_map_node.py (voxel in base_link, senza il robot) entra nel
+    # modello di collisione come un'altra scatola: vale per pose, percorsi nei giunti e monitor a runtime.
+    # Serve obstacle_map_node in esecuzione. cloud_voxel = voxel di obstacle_map.yaml.
+    use_pointcloud: true
+    cloud_map_topic: /obstacles/points
+    cloud_voxel: 0.03
+    cloud_required: false     # true = se la mappa non si aggiorna da cloud_max_age_s: arresto di sicurezza (da attivare dopo i primi test)
+    cloud_max_age_s: 3.0      # [s, tempo reale]
+    # ---- 2d. Monitor di sicurezza a runtime ----
+    # a ogni ciclo calcola la distanza minima dai giunti REALI (/joint_states); sotto safety_stop_margin, o se la
+    # posa prevista a velocita' costante tra safety_lookahead_s lo e', il braccio si ferma (bersaglio = posa attuale),
+    # il rapporto viene scritto e lo stato diventa SAFE_STOP. Arresta anche se /joint_states e' fermo da joint_timeout.
+    # NON sostituisce lo stop di protezione del controllore UR ne' i piani di sicurezza del robot.
+    safety_monitor: true
+    safety_stop_margin: 0.010
+    safety_lookahead_s: 0.1
+    joint_timeout: 2.0      # [s, tempo reale]
+    # controllo di inseguimento: se un giunto resta a piu' di track_stop_rad dal comando del CLIK per track_stop_time
+    # (braccio bloccato o urto) arresto di sicurezza. Il rapporto scrive lo scarto massimo misurato, per tarare la soglia.
+    track_monitor: true
+    track_cmd_topic: /forward_position_controller/commands
+    track_stop_rad: 0.05    # [rad] circa 2.9 gradi
+    track_stop_time: 0.3    # [s]
+
+    # ---- 3. Visita ----
+    approach_distances: [0.55, 0.40, 0.30]   # tappe di raffinamento; l'ultima e' la distanza della foto
+    # ordine di visita: permutazione che minimizza la rotazione totale della base (somma di |dq1| piu'
+    # il ritorno a HOME) tenendo q1 entro +-q1_limit_deg. false = vicino piu' vicino in pianta
+    # (con i marker visitati sempre in senso antiorario la base si avvolge e l'ultimo costringe a un
+    # riavvolgimento di oltre 200 gradi)
+    order_by_q1: true
+    q1_limit_deg: 350.0       # [deg] limite fisico della spalla 360, meno un margine
+    # viste oblique prima della foto: la camera ruota attorno alla verticale del marker e lo guarda
+    # da +-30 gradi. Solo le osservazioni con angolo di vista >= min_view_angle_deg stimano la
+    # normale: vista frontale l'errore e' 6-8 gradi, a 30 gradi meno di 1 (ambiguita' IPPE).
+    oblique_angles_deg: [-30.0, 30.0]
+    oblique_distance: 0.45    # [m]
+    min_view_angle_deg: 15.0
+    # pose STEREO (aruco_detector con stereo: true): la normale e' precisa anche di fronte, quindi
+    # se alla tappa prima della foto ci sono almeno min_frames pose stereo entro stereo_max_dist
+    # le viste oblique si saltano e la normale e' la media delle sole pose stereo vicine.
+    # false = viste oblique sempre (per confrontare mono e stereo)
+    skip_oblique_if_stereo: true
+    stereo_max_dist: 0.6      # [m] oltre, l'errore stereo cresce (~z^2): pose non usate per la normale
+    standoff_quat: [0.7071068, 0.7071068, 0.0, 0.0]   # camera nel frame marker (x y z w): Z camera = -Z marker
+    via_step_deg: 60.0        # spostamenti attorno alla base spezzati in passi da 60 gradi
+    via_tol: 0.03
+    max_wind_deg: 190.0       # usato solo dal vecchio trasferimento cartesiano (correzioni piccole);
+                              # tappe, oblique e HOME vanno in giunti verso la configurazione scelta
+
+    # arrivo: vicino al target E fermo
+    arrive_pos_tol: 0.02
+    arrive_ang_tol_deg: 5.0
+    still_vel: 0.002          # [m/s]
+    arrive_stable: 0.4        # [s]
+    min_motion_time: 1.2      # [s] il profilo quintico del CLIK dura almeno 1 s
+    motion_timeout: 30.0      # [s] per segmento
+
+    # misura del marker a braccio fermo
+    settle_time: 0.3
+    measure_window: 1.0
+    final_measure_window: 1.0   # finestra della tappa finale (foto): piu' frame, normale meno rumorosa
+    min_frames: 5
+    min_stereo_frames: 3      # pose stereo vicine alla tappa finale per usare la sola normale stereo
+                              # (sotto, la tappa finale aspetta fino a settle + 3 * measure_window)
+    measure_drift_tol: 0.0005 # [m] se la camera si muove piu' di cosi' durante la finestra di misura, la finestra si ripete:
+                              # la misura e' la media della finestra, la foto e' dell'istante finale. 0 = controllo spento
+    measure_drift_retries: 2
+
+    # ---- 4. Verifica e foto ----
+    verify_pos_tol: 0.005     # [m] errore marker-camera rispetto a (0, 0, 0.30)
+    verify_ang_tol_stereo_deg: 1.2   # [deg] con normale stereo: sopra, correzione di orientamento.
+                                     # La normale stereo non scende sotto 0.8 gradi circa: 0.5 non e' raggiungibile
+    verify_ang_tol_mono_deg: 2.0     # [deg] senza stereo e senza viste oblique: tolleranza stretta,
+                                     # niente "OK largo" (con 8 gradi il 203 e' stato accettato con 7.8 gradi di errore)
+    max_corrections: 2
+    # una sottocartella <data_ora> per ogni esecuzione, con le foto e rapporto.csv.
+    # ~/ros2_ws/src e' la cartella montata dall'host: sul PC i risultati sono in
+    # ~/tesi_ws/inspection_results (il nodo ci mette un COLCON_IGNORE per la build)
+    photo_dir: ~/ros2_ws/src/inspection_results
+
+    # ---- Ground truth (solo simulazione) ----
+    # posa dei modelli nel mondo, come in worlds/multi_marker_ostacoli.sdf. Con gt_stride 5 ogni marker e'
+    #   [id, x, y, yaw, z_centro]   (z_centro = quota del centro del marker da terra: stesso valore di model.sdf)
+    # con gt_stride 4 e' [id, x, y, yaw] e la quota e' gt_marker_offset[2] uguale per tutti.
+    # Il rapporto riporta l'errore VERO della posa di foto (distanza, laterale, angolo). Per disattivare: [-1.0]
+    # Marker 201: yaw 2.0944 (delta +30 gradi, normale non radiale); raggio 1.10 m.
+    # Quote: 201 = 0.50, 202 = 0.65, 203 = 0.90, 204 = 0.50 m (controlla il 204 nel tuo model.sdf: 0.50 o 0.55)
+    gt_stride: 5
+    gt_markers: [201.0,  0.0,     1.10,  2.0944, 0.50,
+                 202.0,  0.8660,  0.50,  1.0472, 0.65,
+                 203.0, -0.7361,  0.425, 2.0944, 0.90,
+                 204.0,  0.0,    -1.15, -1.3090, 0.50]
+    gt_marker_offset: [-0.016, 0.0, 0.75]   # centro del marker nel frame del modello: x, y sempre; z usata solo con gt_stride 4
+
+    start_delay: 3.0
+    rate: 20.0

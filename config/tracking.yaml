@@ -1,0 +1,78 @@
+# =====================================================================================
+#  tracking.yaml - inseguimento di un marker in movimento (mese 3)
+# =====================================================================================
+#  marker_tracker : stima filtrata del marker -> obiettivo su /clik/track_pose
+#  marker_mover   : muove il cartello in Gazebo lungo una traiettoria nota (solo per valutare)
+#  Prima di lanciare: simulazione + clik_node attivi, marker visibile dalla camera.
+# =====================================================================================
+
+marker_tracker:
+  ros__parameters:
+    use_sim_time: true
+    marker_id: 201
+    standoff: 0.30               # [m] distanza camera - centro del marker
+    view_angle_deg: 0.0          # direzione di vista durante l'inseguimento: 0 = PERPENDICOLARE
+    init_frames: 15              # immagini mediate all'aggancio (1 s a 15 Hz)
+
+    # --- posizione del marker ---
+    pos_tau: 0.10                # [s] passa-basso del primo ordine
+    deadband: 0.002              # [m] l'obiettivo cambia solo se la stima si sposta di piu'
+    deadband_deg: 0.5            # [deg] idem per l'orientamento
+
+    # --- normale del marker ---
+    # Vista frontale, la normale stimata da un solo marker salta di 6-8 deg (ambiguita' IPPE):
+    # usata cosi' fa oscillare il braccio. Percio' si stima con due viste OBLIQUE (+-25 deg,
+    # come nell'ispezione), poi la camera torna perpendicolare e la normale resta ferma.
+    acquire_angle_deg: 25.0      # [deg] viste oblique per la stima; 0 = nessuna stima obliqua
+                                 # (normale aggiornata lentamente dalle viste frontali)
+    acquire_settle: 2.0          # [s] attesa per arrivare in ogni vista obliqua
+    acquire_time: 1.5            # [s] raccolta delle immagini in ogni vista
+    acquire_min_samples: 10      # immagini valide minime per vista
+    acquire_tol_deg: 5.0         # [deg] vista valida se |angolo di vista - 25| < 5
+    acquire_timeout: 10.0        # [s] tempo massimo per ogni vista
+    # In inseguimento le viste frontali muovono la normale solo oltre una zona morta
+    # (cartello che RUOTA); finita la rotazione la stima obliqua si ripete.
+    monitor_tau: 1.0             # [s] media delle viste frontali
+    follow_deg: 5.0              # [deg] zona morta; 0 = normale sempre ferma
+    reacquire_deg: 2.0           # [deg] rotazione seguita oltre la quale si rifa' la stima; 0 = mai
+    reacquire_quiet: 2.0         # [s] la rotazione e' "finita" se la normale e' ferma da tanto
+    min_view_angle_deg: 15.0     # sotto questo angolo di vista l'immagine e' "frontale"
+    ori_tau_frontal: 3.0         # [s] solo con acquire_angle_deg = 0: viste frontali, molto lento
+    ori_tau_oblique: 0.5         # [s] viste oblique
+
+    # --- anticipo sulla velocita' del marker ---
+    # il filtro del CLIK (track_omega = 4) resta indietro di 2 v / w, il passa-basso di v * pos_tau:
+    # lead_time = 2 / 4 + 0.10 = 0.6 s annulla il ritardo a velocita' costante. 0 = disattivo.
+    vel_tau: 0.5                 # [s] filtro sulla velocita' stimata
+    lead_time: 0.6               # [s]
+    lead_min_vel: 0.005          # [m/s] sotto questa velocita' niente anticipo (marker fermo)
+
+    # --- rilevazioni sbagliate e marker perso ---
+    max_jump: 0.15               # [m] salto di posizione oltre il quale la rilevazione si scarta
+    ori_outlier_deg: 25.0        # [deg] idem per l'orientamento
+    lost_timeout: 1.0            # [s] senza rilevazioni: marker perso, il CLIK resta fermo
+
+    # --- valutazione con la posa vera (da marker_mover) ---
+    gt_marker_offset: [-0.016, 0.0, 0.75]   # centro del marker nel frame del modello
+    log_dir: "~/ros2_ws/src/inspection_results"
+    log_rate: 15.0               # [Hz]
+
+marker_mover:
+  ros__parameters:
+    use_sim_time: true
+    world: inspection
+    model: aruco_tag             # nome del modello nel mondo (<name> dell'<include>):
+                                 # default.sdf -> aruco_tag, multi_marker.sdf -> aruco_tag_201
+    x0: 0.0                      # posa iniziale del modello (come in multi_marker.sdf)
+    y0: 1.0
+    z0: 0.0
+    yaw0: 1.5708
+    amp_lat: 0.10                # [m] ampiezza laterale (nel piano del cartello)
+    amp_depth: 0.0               # [m] ampiezza in profondita' (lungo la normale)
+    freq: 0.15                   # [Hz] -> velocita' di picco 2 pi f A = 3.1 cm/s
+    amp_yaw_deg: 0.0             # [deg] rotazione attorno alla verticale
+    freq_yaw: 0.03               # [Hz]
+    hold_time: 5.0               # [s] fermo all'inizio (il tracker aggancia il marker)
+    ramp_time: 5.0               # [s] le ampiezze crescono dolcemente
+    duration: 60.0               # [s] durata del moto
+    rate: 20.0                   # [Hz] frequenza massima dei comandi a Gazebo

@@ -1,0 +1,126 @@
+<?xml version="1.0"?>
+<sdf version="1.8">
+<world name="inspection">
+
+<plugin filename="ignition-gazebo-physics-system"
+name="ignition::gazebo::systems::Physics"/>
+<plugin filename="ignition-gazebo-user-commands-system"
+name="ignition::gazebo::systems::UserCommands"/>
+<plugin filename="ignition-gazebo-scene-broadcaster-system"
+name="ignition::gazebo::systems::SceneBroadcaster"/>
+<plugin filename="ignition-gazebo-sensors-system"
+name="ignition::gazebo::systems::Sensors">
+<render_engine>ogre2</render_engine>
+</plugin>
+
+<light type="directional" name="sun">
+<cast_shadows>false</cast_shadows>
+<pose>0 0 10 0 0 0</pose>
+<diffuse>0.8 0.8 0.8 1</diffuse>
+<specular>0.2 0.2 0.2 1</specular>
+<direction>-0.5 0.1 -0.9</direction>
+</light>
+
+<scene>
+<ambient>0.4 0.4 0.4 1</ambient>
+<background>0.7 0.8 0.95 1</background>
+<sky></sky>
+<grid>false</grid>
+</scene>
+
+<model name="ground_plane">
+<static>true</static>
+<link name="link">
+<collision name="collision">
+<geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+</collision>
+<visual name="visual">
+<geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+<material>
+<ambient>0.35 0.45 0.25 1</ambient>
+<diffuse>0.35 0.45 0.25 1</diffuse>
+</material>
+</visual>
+</link>
+</model>
+
+<!-- Mondo di taratura con marker a quote diverse.
+     Il marker guarda verso -X del modello: yaw = azimut + delta, con delta = rotazione
+     rispetto alla posizione "rivolto verso la base" (delta = 0: normale radiale).
+       201  r = 1.10 m  azimut  90 deg  delta +30 deg  quota 0.50 m  (yaw 120 deg)
+       202  r = 1.00 m  azimut  30 deg  delta +30 deg  quota 0.65 m  (yaw  60 deg)
+       203  r = 0.85 m  azimut 150 deg  delta -30 deg  quota 0.90 m  (yaw 120 deg)
+       204  r = 1.15 m  azimut -90 deg  delta +60 deg  quota 0.50 m  (yaw -75 deg)
+     Con delta = 0 la posa frontale di 201 a quota 0.50 m non e' risultata fattibile. -->
+<include><uri>model://aruco_tag</uri><name>aruco_tag_201</name>
+  <pose>0.0 1.10 0 0 0 2.0944</pose></include>
+<include><uri>model://aruco_tag_202</uri><name>aruco_tag_202</name>
+  <pose>0.8660 0.50 0 0 0 1.0472</pose></include>
+<include><uri>model://aruco_tag_203</uri><name>aruco_tag_203</name>
+  <pose>-0.7361 0.425 0 0 0 2.0944</pose></include>
+<include><uri>model://aruco_tag_204</uri><name>aruco_tag_204</name>
+  <pose>0.0 -1.15 0 0 0 -1.3090</pose></include>
+
+<!-- ===================================================================
+     OSTACOLI NON NOTI AL CODICE (obstacle_boxes = [-1.0]): li vede solo la nuvola.
+     Consiglio: attivarli UNO ALLA VOLTA (commentare gli altri) e annotare l'esito.
+     Gli esiti attesi sono ipotesi da verificare, non risultati.
+     =================================================================== -->
+
+<!-- ===== PROVA B: SOLO OSTACOLI NUOVI (colonna alta, scatola bassa, cilindro, controllo lontano) ===== -->
+<!-- 3) ALTO E SOTTILE. Colonna 0,15 x 0,15 x 1,40 m, centro (0.55, -0.55), azimut circa -45 deg.
+        Sta sul percorso del braccio tra 204 e 202. Prova la copertura verticale della nuvola:
+        la parte alta (sopra 1 m) puo' non essere vista dalle pose di scansione.
+        Atteso: il pianificatore la evita, oppure il monitor ferma il braccio. -->
+<model name="ost_alto_colonna">
+<static>true</static>
+<pose>0.55 -0.55 0.70 0 0 0</pose>
+<link name="link">
+<collision name="c"><geometry><box><size>0.15 0.15 1.40</size></box></geometry></collision>
+<visual name="v"><geometry><box><size>0.15 0.15 1.40</size></box></geometry>
+<material><ambient>0.7 0.1 0.1 1</ambient><diffuse>0.7 0.1 0.1 1</diffuse></material></visual>
+</link>
+</model>
+
+<!-- 4) BASSO. Scatola 0,30 x 0,30 x 0,25 m, centro (-0.55, -0.55), azimut circa -135 deg.
+        Sotto la fascia visibile dalla camera quando e' a 0,5-0,9 m di quota.
+        Atteso: poca o nessuna interferenza con il braccio, ma verifica se la nuvola
+        la registra o no. -->
+<model name="ost_basso_scatola">
+<static>true</static>
+<pose>-0.55 -0.55 0.125 0 0 0</pose>
+<link name="link">
+<collision name="c"><geometry><box><size>0.30 0.30 0.25</size></box></geometry></collision>
+<visual name="v"><geometry><box><size>0.30 0.30 0.25</size></box></geometry>
+<material><ambient>0.9 0.8 0.1 1</ambient><diffuse>0.9 0.8 0.1 1</diffuse></material></visual>
+</link>
+</model>
+
+<!-- 5) CILINDRO. Raggio 0,10 m, altezza 0,60 m, centro (-0.60, -0.20), azimut circa 200 deg.
+        Forma senza spigoli (la nuvola la vede diversamente dalle scatole).
+        Sta tra 203 e 204 nel giro della base. -->
+<model name="ost_cilindro">
+<static>true</static>
+<pose>-0.60 -0.20 0.30 0 0 0</pose>
+<link name="link">
+<collision name="c"><geometry><cylinder><radius>0.10</radius><length>0.60</length></cylinder></geometry></collision>
+<visual name="v"><geometry><cylinder><radius>0.10</radius><length>0.60</length></cylinder></geometry>
+<material><ambient>0.2 0.6 0.3 1</ambient><diffuse>0.2 0.6 0.3 1</diffuse></material></visual>
+</link>
+</model>
+
+<!-- 6) CONTROLLO (nessun effetto atteso). Scatola 0,40 x 0,40 x 0,50 m, centro (1.60, 1.60),
+        fuori dalla portata del braccio. Serve a verificare che un oggetto visto ma
+        irrilevante non cambi gli esiti (falsi allarmi dalla nuvola). -->
+<model name="ost_controllo_lontano">
+<static>true</static>
+<pose>1.60 1.60 0.25 0 0 0</pose>
+<link name="link">
+<collision name="c"><geometry><box><size>0.40 0.40 0.50</size></box></geometry></collision>
+<visual name="v"><geometry><box><size>0.40 0.40 0.50</size></box></geometry>
+<material><ambient>0.5 0.5 0.5 1</ambient><diffuse>0.5 0.5 0.5 1</diffuse></material></visual>
+</link>
+</model>
+
+</world>
+</sdf>

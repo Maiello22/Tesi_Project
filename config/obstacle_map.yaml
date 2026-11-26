@@ -1,0 +1,21 @@
+obstacle_map_node:
+  ros__parameters:
+    use_sim_time: true            # sul robot reale: false
+
+    cloud_topic: /zed/depth/points   # simulazione (bridge). ZED reale: /zed/zed_node/point_cloud/cloud_registered
+    out_topic: /obstacles/points
+    base_frame: base_link
+
+    min_range: 0.30       # [m] dalla camera
+    max_range: 3.0        # [m]
+    ground_z: 0.03        # [m] sotto: terreno (gia' nel modello di collisione)
+    max_z: 2.0
+    max_radius: 1.6       # [m] dall'asse della base
+
+    voxel: 0.03           # [m] deve coincidere con cloud_voxel in inspection.yaml
+    self_margin: 0.08     # [m] entro questa distanza da capsule e camera un punto e' il robot, non un ostacolo
+    confirm_hits: 2       # un voxel e' pubblicato dopo aver comparso in 2 nuvole (rumore); reale: 3
+    map_ttl_s: 0.0       # [s] 0 = mappa permanente
+    max_voxels: 60000
+    publish_rate: 5.0     # [Hz]
+    tf_timeout: 0.05
