@@ -35,7 +35,10 @@ The end-effector is driven by a **second-order Closed-Loop Inverse Kinematics (C
 - Ubuntu 22.04, **ROS 2 Humble**, **Gazebo Fortress** (via `ros_gz`)
 - Python 3 with NumPy, SciPy, OpenCV (`cv_bridge`); Eigen and KDL for the C++ node
 - ROS packages: `ros2_control`, `ros2_controllers`, `gz_ros2_control` / `ign_ros2_control`, `ros_gz_sim`,
-  `ros_gz_bridge`, `xacro`, `robot_state_publisher`, `rviz2`, `aruco_msgs`, `message_filters`
+  `ros_gz_bridge`, `xacro`, `robot_state_publisher`, `rviz2`, `message_filters`
+- `aruco_ros` (packages `aruco`, `aruco_msgs`, `aruco_ros`, MIT, PAL Robotics): included in this repository as the
+  `aruco_ros/` folder and built together with the main package. The inspection uses its `aruco_msgs/MarkerArray`
+  message; the detector itself is `agricultural_robot/scripts/aruco_detector.py`.
 
 The easiest way to get all of them is the provided [`Dockerfile`](Dockerfile) (base image `osrf/ros:humble-desktop`):
 
@@ -43,8 +46,8 @@ The easiest way to get all of them is the provided [`Dockerfile`](Dockerfile) (b
 docker build --build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g) -t agricultural_robot .
 ```
 
-Example of how to run it with a GUI (adapt the mounted folder to your setup; the repository is expected under
-`~/ros2_ws/src` inside the container):
+Example of how to run it with a GUI (adapt the mounted folder to your setup; the mounted folder must be the `src`
+folder of the workspace, i.e. it contains `agricultural_robot/` and `aruco_ros/`):
 
 ```bash
 xhost +local:
@@ -56,23 +59,36 @@ docker run -it --rm --net=host -e DISPLAY=$DISPLAY \
 
 ## Build
 
-The repository root **is** the ROS 2 package (`package.xml` is at the top level). Clone it into the `src` folder
-of a workspace:
+The repository is a small ROS 2 workspace `src` folder with two packages side by side:
+
+```
+Tesi_Project/
+├── agricultural_robot/    the main package (CLIK node, inspection, simulation)
+├── aruco_ros/             aruco, aruco_msgs, aruco_ros (third party)
+├── Dockerfile, README.md, LICENSE
+```
+
+Clone it into the `src` folder of a workspace and build everything:
 
 ```bash
 mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
 git clone https://github.com/Maiello22/Tesi_Project.git
 cd ~/ros2_ws
 rosdep install --from-paths src --ignore-src -y     # optional, if rosdep is set up
-colcon build --packages-select agricultural_robot --symlink-install
+colcon build --symlink-install
 source install/setup.bash
 ```
 
-`colcon` finds the package by the name in `package.xml` (`agricultural_robot`), whatever the folder is called.
-Do not keep two copies of the package under `src`: `colcon` stops with a duplicate-package error.
+`colcon` finds the packages by the name in their `package.xml` files, whatever the folders are called, and builds
+`aruco_msgs` before `agricultural_robot`, which depends on it. To rebuild only the main package after the first full
+build, use `colcon build --packages-select agricultural_robot --symlink-install`.
+Do not keep two copies of the same package under `src`: `colcon` stops with a duplicate-package error (this also
+applies to a system-wide `ros-humble-aruco-ros` if you also keep a copy in `src`: the workspace one takes precedence
+once sourced).
 
-What gets built: the C++ node `clik_node` (from `src/clik_node.cpp` and `include/agricultural_robot/clik_core.hpp`).
-The Python nodes in `scripts/` are installed as executables and need no compilation.
+What gets built: the C++ node `clik_node` (from `agricultural_robot/src/clik_node.cpp` and
+`agricultural_robot/include/agricultural_robot/clik_core.hpp`) and the `aruco_ros` packages. The Python nodes in
+`agricultural_robot/scripts/` are installed as executables and need no compilation.
 
 ## Run
 
@@ -126,33 +142,44 @@ The `inspection_results/` folder is git-ignored.
 
 ```
 .
-├── package.xml, CMakeLists.txt, Dockerfile, LICENSE
-├── src/clik_node.cpp                    ROS 2 node of the CLIK controller
-├── include/agricultural_robot/
-│   └── clik_core.hpp                    CLIK core (no ROS dependency): quintic+SLERP reference, control law
-├── scripts/                             Python nodes and libraries (installed as executables)
-│   ├── inspection_node.py               State machine of the whole inspection
-│   ├── ur5e_select.py                   IK solutions, branch / manipulability / reach checks, path planning
-│   ├── ur5e_collision.py                Collision model: arm capsules, ZED convex hull, ground, obstacles
-│   ├── ur5e_zed_points.npy              Precomputed ZED hull points used by the collision model
-│   ├── aruco_detector.py                ArUco detection, mono (PnP) and stereo pose estimation
-│   ├── stereo_pose.py                   Stereo pose refinement (triangulation + least squares)
-│   ├── obstacle_map_node.py             Point cloud -> persistent voxel obstacle map
-│   ├── plot_w.py                        Offline plot of the manipulability from a rosbag
-│   └── marker_tracker.py, marker_mover.py   Experimental: continuous tracking of a moving marker
-├── launch/
-│   ├── ur_sim_control.launch.py         Gazebo, robot, controllers, bridge, detector, obstacle map
-│   ├── clik.launch.py                   CLIK node
-│   ├── inspection.launch.py             Inspection node
-│   └── tracking.launch.py               Experimental tracking
-├── config/                              YAML parameters (one file per node) + ur5e/ kinematics and limits
-├── urdf/                                Xacro: UR5e + ZED 2i support and camera, ros2_control
-├── meshes/                              UR5e visual (.dae) and collision (.stl) meshes, ZED 2i mesh
-├── models/                              Gazebo models of the four ArUco signs (ids 201-204)
-├── worlds/                              Gazebo worlds (multi_marker.sdf: markers + obstacles; default.sdf: one marker)
-├── rviz/                                RViz configuration
-└── test/                                Offline tests (no ROS / Gazebo needed for the logic test)
+├── Dockerfile, LICENSE, README.md
+├── aruco_ros/                           Third-party ArUco packages (aruco, aruco_msgs, aruco_ros)
+└── agricultural_robot/                  Main ROS 2 package
+    ├── package.xml, CMakeLists.txt
+    ├── src/clik_node.cpp                ROS 2 node of the CLIK controller
+    ├── include/agricultural_robot/
+    │   └── clik_core.hpp                CLIK core (no ROS dependency): quintic+SLERP reference, control law
+    ├── scripts/                         Python nodes and libraries (installed as executables)
+    │   ├── inspection_node.py           State machine of the whole inspection
+    │   ├── ur5e_select.py               IK solutions, branch / manipulability / reach checks, path planning
+    │   ├── ur5e_collision.py            Collision model: arm capsules, ZED convex hull, ground, obstacles
+    │   ├── ur5e_zed_points.npy          Precomputed ZED hull points used by the collision model
+    │   ├── aruco_detector.py            ArUco detection, mono (PnP) and stereo pose estimation
+    │   ├── stereo_pose.py               Stereo pose refinement (triangulation + least squares)
+    │   ├── obstacle_map_node.py         Point cloud -> persistent voxel obstacle map
+    │   ├── plot_w.py                    Offline plot of the manipulability from a rosbag
+    │   ├── marker_tracker.py, marker_mover.py   Experimental: continuous tracking of a moving marker
+    │   ├── aruco_tf_broadcaster.py      TF per marker from aruco_ros/marker_publisher (not used by the launch files)
+    │   ├── prova_arresto.py             Measures the stopping distance of the CLIK + controller chain in simulation
+    │   ├── verifica_copertura.py        Compares the obstacle map with the known obstacles of the world
+    │   ├── simharness.py                Kinematic test bench without ROS/Gazebo (written for an older inspection node)
+    │   └── inspection_node_copy.py      Older copy of the inspection node, kept for reference
+    ├── launch/
+    │   ├── ur_sim_control.launch.py     Gazebo, robot, controllers, bridge, detector, obstacle map
+    │   ├── clik.launch.py               CLIK node
+    │   ├── inspection.launch.py         Inspection node
+    │   └── tracking.launch.py           Experimental tracking
+    ├── config/                          YAML parameters (one file per node) + ur5e/ kinematics and limits
+    │                                    (inspection_copy.yaml: older copy of inspection.yaml)
+    ├── urdf/                            Xacro: UR5e + ZED 2i support and camera, ros2_control
+    ├── meshes/                          UR5e visual (.dae) and collision (.stl) meshes, ZED 2i mesh
+    ├── models/                          Gazebo models of the four ArUco signs (ids 201-204)
+    ├── worlds/                          Gazebo worlds (multi_marker.sdf: markers + obstacles; default.sdf: one marker)
+    ├── rviz/                            RViz configuration
+    └── test/                            Offline tests (no ROS / Gazebo needed for the logic test)
 ```
+
+Paths such as `config/`, `scripts/` or `worlds/` in the rest of this document are relative to `agricultural_robot/`.
 
 ## How it works
 
@@ -220,7 +247,7 @@ The simulated world and the ground-truth marker poses used for the error columns
 - `test/test_inspection_logic.py` runs the inspection logic offline (no Gazebo): a synthetic world with four markers,
   a pinhole camera model with noise, and a simulated arm.
   ```bash
-  python3 test/test_inspection_logic.py
+  python3 agricultural_robot/test/test_inspection_logic.py
   ```
 - `test/test_clik_core.cpp` is a standalone check of `clik_core.hpp` on a UR5e chain built from DH parameters. It is
   not registered in `CMakeLists.txt`: compile it by hand with Eigen and KDL available.
@@ -239,6 +266,7 @@ Not done yet. Things that change:
 The code is released under the Apache License 2.0 (see [`LICENSE`](LICENSE)). The repository also contains or derives from:
 - the UR5e description (xacro, meshes, kinematics) from the Universal Robots ROS 2 description packages
   (BSD-3-Clause);
-- `launch/ur_sim_control.launch.py`, derived from a Stogl Robotics launch file (BSD-3-Clause, copyright notice kept in
+- `agricultural_robot/launch/ur_sim_control.launch.py`, derived from a Stogl Robotics launch file (BSD-3-Clause, copyright notice kept in
   the file header);
-- the ZED 2i mesh (`meshes/zed2i.stl`), Stereolabs' model: check their terms before redistributing it.
+- the ZED 2i mesh (`agricultural_robot/meshes/zed2i.stl`), Stereolabs' model: check their terms before redistributing it;
+- `aruco_ros/` (PAL Robotics, MIT license, see `aruco_ros/LICENSE`), included in source form.
