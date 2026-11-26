@@ -18,6 +18,8 @@ RUN apt-get update && apt-get install -y \
     ros-humble-image-transport \
     python3-opencv \
     libopencv-dev \
+    ros-humble-aruco \
+    ros-humble-aruco-ros \
     ros-humble-aruco-msgs \
     # Controllo del Robot (ros2_control)
     ros-humble-ros2-control \
