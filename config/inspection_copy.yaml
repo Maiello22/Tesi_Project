@@ -1,0 +1,119 @@
+inspection_node:
+  ros__parameters:
+    use_sim_time: true
+
+    # Frame e topic
+    base_frame: base_link
+    camera_frame: zed_left_camera_frame_optical   # frame controllato dal CLIK (= tip_link di clik.yaml)
+    markers_topic: /aruco/markers          # pubblicato da aruco_detector.py
+    image_topic: /zed/left/image
+    target_topic: /clik/target_pose
+
+    # ---- 1. Mappatura ----
+    # pose di scansione: camera a scan_radius dall'asse della base e a quota scan_height, con
+    # l'orientamento iniziale, ruotata attorno a Z della base. NON si usa la posa iniziale cosi'
+    # com'e': con initial_positions.yaml (braccio verticale) la camera e' a 0.998 m dalla spalla,
+    # non fattibile (oltre max_reach / senza configurazione IK valida), e il CLIK rifiuterebbe le pose.
+    # in ordine crescente: la base ruota sempre nello stesso verso, senza tornare indietro
+    scan_angles_deg: [-150.0, -120.0, -90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0]
+    scan_radius: 0.45
+    scan_height: 0.75
+    scan_tilt_deg: 5.0        # inclinazione verso il basso della camera in scansione
+    scan_dwell: 1.5           # [s] sosta a ogni posa per raccogliere rilevazioni
+    min_detections: 3         # sotto questa soglia il marker e' un falso positivo
+
+    # ---- 2. Classificazione ----
+    shoulder_height: 0.1625   # spalla UR5e (stessi valori di clik.yaml)
+    max_reach: 1.02           # usato SOLO se use_ik_selection e' false (vecchio controllo sulla distanza)
+
+    # ---- 2b. Selezione della configurazione (ur5e_select.py) ----
+    # Sostituisce il controllo su max_reach: un marker e' fotografabile se per la posa di foto
+    # esiste almeno una configurazione IK valida. Vincoli duri: w >= sel_w_min, giunti entro i
+    # limiti (+-360 gradi meno il margine), gomito/polso/camera sopra sel_z_min, nessuna collisione
+    # (se use_collision), percorso nei giunti senza singolarita'. Tra le soluzioni valide si preferisce
+    # il ramo corrente e si minimizza
+    #   J = sel_alpha * (1 - w / sel_w_ref) + sel_beta * |q - q_attuale|^2
+    # Se la posa non e' fattibile l'esito nel rapporto e' la causa (fuori portata, quasi singolare,
+    # fuori limiti, ostacolo). Pesi e margini sono valori iniziali da tarare in simulazione.
+    use_ik_selection: true    # false = torna al controllo su max_reach
+    sel_w_min: 0.03           # manipolabilita' minima (stessa soglia del DLS in clik.yaml)
+    sel_z_min: 0.0            # [m] gomito, polso e camera sopra questo piano (base z = 0)
+    sel_alpha: 1.0            # peso del termine di manovrabilita'
+    sel_beta: 0.05            # [1/rad^2] peso dello spostamento nei giunti
+    sel_w_ref: 0.08           # manipolabilita' di riferimento (circa il massimo utile)
+    sel_limit_margin_deg: 10.0  # [deg] margine dai limiti dei giunti
+    sel_roll_search: true     # true = prova anche altri roll della camera attorno all'asse ottico
+    sel_roll_max_deg: 60.0    # [deg] roll massimo provato (passo 30); il roll non cambia la perpendicolarita'
+    sel_path_step_deg: 15.0   # [deg] passo delle pose intermedie lungo il percorso nei giunti
+
+    # ---- 2c. Collisioni (ur5e_collision.py) ----
+    # capsule per i link, inviluppo convesso della ZED (ur5e_zed_points.npy), terreno e cartelli
+    # dei marker stimati. Rifiuta pose e percorsi nei giunti sotto il margine.
+    use_collision: true
+    collision_margin: 0.02    # [m]
+
+    # ---- 3. Visita ----
+    approach_distances: [0.55, 0.40, 0.30]   # tappe di raffinamento; l'ultima e' la distanza della foto
+    # ordine di visita: permutazione che minimizza la rotazione totale della base (somma di |dq1| piu'
+    # il ritorno a HOME) tenendo q1 entro +-q1_limit_deg. false = vicino piu' vicino in pianta
+    # (con i marker visitati sempre in senso antiorario la base si avvolge e l'ultimo costringe a un
+    # riavvolgimento di oltre 200 gradi)
+    order_by_q1: true
+    q1_limit_deg: 350.0       # [deg] limite fisico della spalla 360, meno un margine
+    # viste oblique prima della foto: la camera ruota attorno alla verticale del marker e lo guarda
+    # da +-30 gradi. Solo le osservazioni con angolo di vista >= min_view_angle_deg stimano la
+    # normale: vista frontale l'errore e' 6-8 gradi, a 30 gradi meno di 1 (ambiguita' IPPE).
+    oblique_angles_deg: [-30.0, 30.0]
+    oblique_distance: 0.45    # [m]
+    min_view_angle_deg: 15.0
+    # pose STEREO (aruco_detector con stereo: true): la normale e' precisa anche di fronte, quindi
+    # se alla tappa prima della foto ci sono almeno min_frames pose stereo entro stereo_max_dist
+    # le viste oblique si saltano e la normale e' la media delle sole pose stereo vicine.
+    # false = viste oblique sempre (per confrontare mono e stereo)
+    skip_oblique_if_stereo: true
+    stereo_max_dist: 0.6      # [m] oltre, l'errore stereo cresce (~z^2): pose non usate per la normale
+    standoff_quat: [0.7071068, 0.7071068, 0.0, 0.0]   # camera nel frame marker (x y z w): Z camera = -Z marker
+    via_step_deg: 60.0        # spostamenti attorno alla base spezzati in passi da 60 gradi
+    via_tol: 0.03
+    max_wind_deg: 190.0       # usato solo dal vecchio trasferimento cartesiano (correzioni piccole);
+                              # tappe, oblique e HOME vanno in giunti verso la configurazione scelta
+
+    # arrivo: vicino al target E fermo
+    arrive_pos_tol: 0.02
+    arrive_ang_tol_deg: 5.0
+    still_vel: 0.002          # [m/s]
+    arrive_stable: 0.4        # [s]
+    min_motion_time: 1.2      # [s] il profilo quintico del CLIK dura almeno 1 s
+    motion_timeout: 30.0      # [s] per segmento
+
+    # misura del marker a braccio fermo
+    settle_time: 0.3
+    measure_window: 1.0
+    min_frames: 5
+    min_stereo_frames: 3      # pose stereo vicine alla tappa finale per usare la sola normale stereo
+                              # (sotto, la tappa finale aspetta fino a settle + 3 * measure_window)
+
+    # ---- 4. Verifica e foto ----
+    verify_pos_tol: 0.005     # [m] errore marker-camera rispetto a (0, 0, 0.30)
+    verify_ang_tol_stereo_deg: 1.2   # [deg] con normale stereo: sopra, correzione di orientamento.
+                                     # La normale stereo non scende sotto 0.8 gradi circa: 0.5 non e' raggiungibile
+    verify_ang_tol_mono_deg: 2.0     # [deg] senza stereo e senza viste oblique: tolleranza stretta,
+                                     # niente "OK largo" (con 8 gradi il 203 e' stato accettato con 7.8 gradi di errore)
+    max_corrections: 2
+    # una sottocartella <data_ora> per ogni esecuzione, con le foto e rapporto.csv.
+    # ~/ros2_ws/src e' la cartella montata dall'host: sul PC i risultati sono in
+    # ~/tesi_ws/inspection_results (il nodo ci mette un COLCON_IGNORE per la build)
+    photo_dir: ~/ros2_ws/src/inspection_results
+
+    # ---- Ground truth (solo simulazione) ----
+    # posa dei modelli nel mondo, come in worlds/inspection_taratura.sdf: [id, x, y, yaw, ...]
+    # Il rapporto riporta l'errore VERO della posa di foto (distanza, laterale, angolo).
+    # Per disattivare: [-1.0]
+    gt_markers: [201.0,  0.0,     0.80,  1.5708,
+                 202.0,  0.7794,  0.45,  1.0472,
+                 203.0, -0.6062,  0.35,  2.0944,
+                 204.0,  0.0,    -0.90, -1.3090]
+    gt_marker_offset: [-0.016, 0.0, 0.75]   # centro del marker nel frame del modello
+
+    start_delay: 3.0
+    rate: 20.0

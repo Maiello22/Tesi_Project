@@ -60,9 +60,10 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
-install(PROGRAMS scripts/aruco_detector.py scripts/inspection_node.py
+install(PROGRAMS scripts/aruco_detector.py scripts/aruco_tf_broadcaster.py scripts/inspection_node.py
   scripts/marker_tracker.py scripts/marker_mover.py scripts/stereo_pose.py scripts/ur5e_select.py
-  scripts/plot_w.py scripts/obstacle_map_node.py scripts/ur5e_collision.py
+  scripts/plot_w.py scripts/prova_arresto.py scripts/obstacle_map_node.py scripts/ur5e_collision.py
+  scripts/verifica_copertura.py
   DESTINATION lib/${PROJECT_NAME})
 install(FILES scripts/ur5e_zed_points.npy DESTINATION lib/${PROJECT_NAME})
 if(BUILD_TESTING)
