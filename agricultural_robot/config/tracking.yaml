@@ -1,0 +1,123 @@
+# =====================================================================================
+#  tracking.yaml - inseguimento di un marker in movimento (mese 3)
+# =====================================================================================
+#  marker_tracker : stima filtrata del marker -> obiettivo su /tracker/target
+#  tracking_guard : controlla l'obiettivo (portata, singolarita', collisioni, ramo) e lo inoltra a /clik/track_pose
+#  marker_mover   : muove il cartello in Gazebo lungo una traiettoria nota (solo per valutare)
+#  Prima di lanciare: simulazione + clik_node attivi, marker visibile dalla camera.
+# =====================================================================================
+
+marker_tracker:
+  ros__parameters:
+    use_sim_time: true
+    marker_id: 202               # worlds/tracking.sdf: cartello 202, asta di 0.65 m
+    track_topic: /tracker/target   # all'ingresso del guard; senza guard (guard:=false) il launch lo porta a /clik/track_pose
+    standoff: 0.30               # [m] distanza camera - centro del marker
+    view_angle_deg: 0.0          # direzione di vista durante l'inseguimento: 0 = PERPENDICOLARE
+    init_frames: 6               # immagini mediate all'aggancio (in simulazione la camera da ~5 Hz)
+
+    # --- posizione del marker ---
+    pos_tau: 0.10                # [s] passa-basso del primo ordine
+    deadband: 0.002              # [m] l'obiettivo cambia solo se la stima si sposta di piu'
+    deadband_deg: 0.5            # [deg] idem per l'orientamento
+
+    # --- normale del marker ---
+    # Vista frontale, la normale stimata da un solo marker salta di 6-8 deg (ambiguita' IPPE):
+    # usata cosi' fa oscillare il braccio. Percio' si stima con due viste OBLIQUE (+-25 deg,
+    # come nell'ispezione), poi la camera torna perpendicolare e la normale resta ferma.
+    acquire_angle_deg: 25.0      # [deg] viste oblique per la stima; 0 = nessuna stima obliqua
+                                 # (normale aggiornata lentamente dalle viste frontali)
+    acquire_settle: 2.0          # [s] attesa per arrivare in ogni vista obliqua
+    acquire_time: 1.5            # [s] raccolta delle immagini in ogni vista
+    acquire_min_samples: 10      # immagini valide minime per vista
+    acquire_tol_deg: 5.0         # [deg] vista valida se |angolo di vista - 25| < 5
+    acquire_timeout: 10.0        # [s] tempo massimo per ogni vista
+    # In inseguimento le viste frontali muovono la normale solo oltre una zona morta
+    # (cartello che RUOTA); finita la rotazione la stima obliqua si ripete.
+    monitor_tau: 1.0             # [s] media delle viste frontali
+    follow_deg: 5.0              # [deg] zona morta; 0 = normale sempre ferma
+    reacquire_deg: 2.0           # [deg] rotazione seguita oltre la quale si rifa' la stima; 0 = mai
+    reacquire_quiet: 2.0         # [s] la rotazione e' "finita" se la normale e' ferma da tanto
+    min_view_angle_deg: 15.0     # sotto questo angolo di vista l'immagine e' "frontale"
+    ori_tau_frontal: 3.0         # [s] solo con acquire_angle_deg = 0: viste frontali, molto lento
+    ori_tau_oblique: 0.5         # [s] viste oblique
+
+    # --- anticipo sulla velocita' del marker ---
+    # il filtro del CLIK (track_omega = 4) resta indietro di 2 v / w, il passa-basso di v * pos_tau:
+    # lead_time = 2 / 4 + 0.10 = 0.6 s annulla il ritardo a velocita' costante. 0 = disattivo.
+    vel_tau: 0.2                 # [s] filtro sulla velocita' stimata
+    lead_time: 0.6               # [s] con il Kalman niente pos_tau: solo 2 / track_omega (con il lowpass: 0.6)
+    lead_min_vel: 0.005          # [m/s] sotto questa velocita' niente anticipo (marker fermo)
+
+    # --- rilevazioni sbagliate e marker perso ---
+    max_jump: 0.15               # [m] salto di posizione oltre il quale la rilevazione si scarta
+    ori_outlier_deg: 25.0        # [deg] idem per l'orientamento
+    lost_timeout: 1.0            # [s] senza rilevazioni: marker perso, il CLIK resta fermo
+
+    # --- valutazione con la posa vera (da marker_mover) ---
+    gt_marker_offset: [-0.016, 0.0, 0.65]
+    log_dir: "~/ros2_ws/src/tracking_results"
+    log_rate: 15.0               # [Hz]
+
+    # --- filtro di Kalman (posizione-velocita', modello a velocita' costante, un filtro per asse) ---
+    filter_type: kalman          # "lowpass" = pos_tau / vel_tau come prima; "kalman" = filtro sotto
+    kf_sigma_meas: 0.004         # [m] scarto della misura a distanza standoff (errore della stima: 3-9 mm nelle prove)
+    kf_sigma_acc: 0.10           # [m/s^2] rumore di processo; il picco di accelerazione del cartello e' A (2 pi f)^2 = 0.09 a 0.15 Hz
+                                 # (con 0.03 a 0.15 Hz il filtro resta indietro e scarta misure buone: non scendere sotto ~0.08)
+    kf_sigma_pos0: 0.02          # [m] incertezza iniziale sulla posizione
+    kf_sigma_vel0: 0.10          # [m/s] incertezza iniziale sulla velocita'
+    kf_gate: 8.0                 # [sigma] misure con innovazione oltre soglia scartate; 0 = nessun controllo
+                                 # (con il cartello a gradini ogni 0.44 s, 4.0 scartava 35 misure buone al picco di velocita')
+    kf_dist_scale: true          # la varianza della misura cresce con (distanza / standoff)^2
+    # --- in marker_tracker: ros__parameters (aggiungere a quelli kf_* già presenti) ---
+    kf_ori_sigma_meas: 1.5     # [deg]  rumore misura orientamento (stereo)
+    kf_ori_sigma_acc: 0.10     # [rad/s^2] rumore di processo (accelerazione angolare)
+    kf_ori_sigma_ang0: 3.0     # [deg]
+    kf_ori_sigma_w0: 0.2       # [rad/s]
+    kf_ori_gate: 5.0           # [sigma], 0 = nessun gate
+    lead_ori_time: 0.6         # [s] anticipo sulla rotazione (0 = spento); prove: 0.5, poi 0.6
+    lead_ori_min_w: 0.01       # [rad/s]
+
+
+ 
+
+
+
+marker_mover:
+  ros__parameters:
+    use_sim_time: true
+    world: inspection        # mondo in cui si muove il cartello (per la posa vera)
+    model: aruco_tag_202         # nome del modello nel mondo (<name> dell'<include>):
+                                 # tracking.sdf -> aruco_tag_202, default.sdf -> aruco_tag, multi_marker.sdf -> aruco_tag_201
+    x0: 0.0                      # posa iniziale del modello (come in multi_marker.sdf)
+    y0: 1.0
+    z0: 0.15
+    yaw0: 1.5708
+    amp_lat: 0.10                # [m] ampiezza laterale (nel piano del cartello)
+    amp_depth: 0.0               # [m] ampiezza in profondita' (lungo la normale)
+    freq: 0.15                   # [Hz] -> velocita' di picco 2 pi f A = 3.1 cm/s (0.10 Hz: 6.3 cm/s; 0.15 Hz: 9.4 cm/s)
+    amp_yaw_deg: 20.0             # [deg] rotazione attorno alla verticale
+    freq_yaw: 0.05               # [Hz]
+    hold_time: 5.0               # [s] fermo all'inizio (il tracker aggancia il marker)
+    ramp_time: 5.0               # [s] le ampiezze crescono dolcemente
+    duration: 60.0               # [s] durata del moto
+    rate: 8.0                   # [Hz] comandi a Gazebo (ogni comando lancia un processo `ign service`: a 20 Hz rallenta molto la simulazione)
+
+tracking_guard:
+  ros__parameters:
+    use_sim_time: true
+    input_topic: /tracker/target
+    output_topic: /clik/track_pose
+    stop_topic: /clik/target_pose      # solo per lo stop di sicurezza
+    margin: 0.02                 # [m] distanza minima da suolo e link (come nell'ispezione)
+    w_min: 0.03                  # soglia di manipolabilita' (singolarita')
+    require_same_branch: true    # un cambio di ramo (gomito, polso, spalla) viene rifiutato
+    step_pos: 0.12               # [m] salti piu' grandi si fanno a tappe controllate
+    step_ang_deg: 15.0           # [deg]
+    waypoint_tol: 0.03           # [m] la tappa successiva parte quando la camera e' arrivata a questa distanza
+    waypoint_tol_deg: 10.0       # [deg]
+    stop_margin: 0.010           # [m] con i giunti misurati: sotto questo spazio libero il braccio si ferma
+    stop_hyst: 0.010             # [m] isteresi per ripartire
+    joint_timeout: 0.5           # [s] giunti misurati piu' vecchi: non si inoltra nulla
+    ground_z: -0.73
+    obstacle_boxes: [0.0, 0.0, -0.365, 0.70, 0.70, 0.73, 0.0]

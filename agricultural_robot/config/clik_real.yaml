@@ -1,0 +1,160 @@
+# =====================================================================================
+#  clik.yaml - parametri del CLIK del secondo ordine (clik_node)  --  ROBOT REALE / URSim
+# =====================================================================================
+#  Legge di controllo (nello spazio operativo, 6 componenti: posizione + orientamento):
+#
+#    u    = xdd_d + K_D (xd_d - J qd) + K_P e - Jdot qd
+#    qdd  = J# u  -  (I - J# J) kd_null qd
+#
+#  J# e' la pseudo-inversa smorzata (DLS), e = [e_p ; e_o] con e_o = parte vettoriale del
+#  quaternione d'errore. qdd viene integrato a control_rate e mandato al controller dei giunti.
+#  Due modalita' di riferimento, stessa legge: PUNTO-PUNTO (obiettivi su /clik/target_pose,
+#  profilo quintico) e INSEGUIMENTO (obiettivi su /clik/track_pose, filtro del 2o ordine):
+#  la modalita' la decide l'ultimo topic su cui e' arrivato un obiettivo.
+#  Ogni parametro qui sotto sovrascrive il valore predefinito dichiarato in clik_node.cpp.
+#  I valori decimali vanno scritti con il punto (100.0, non 100): ROS 2 controlla il tipo.
+# =====================================================================================
+
+clik_node:
+  ros__parameters:
+    use_sim_time: false       # tempo di Gazebo (/clock). Sul robot reale: false
+
+    # ---------------------------------------------------------------------------------
+    # Catena cinematica controllata
+    # ---------------------------------------------------------------------------------
+    # Dalla base del robot al frame ottico della camera sinistra della ZED: l'obiettivo che
+    # arriva su /clik/target_pose e' direttamente "dove deve stare la camera" (posizione e
+    # orientamento del frame ottico: Z in avanti, X a destra, Y in basso).
+    base_link: base_link
+    tip_link: zed_left_camera_frame_optical
+
+    # ---------------------------------------------------------------------------------
+    # Ciclo di controllo e interfaccia verso ros2_control
+    # ---------------------------------------------------------------------------------
+    control_rate: 200.0          # [Hz] frequenza del ciclo CLIK (passo di integrazione 5 ms)
+    command_interface: position  # position -> /forward_position_controller/commands (q integrata)
+                                 # velocity -> /forward_velocity_controller/commands (qd)
+    use_speed_scaling: true      # il tempo del CLIK segue lo slider di PolyScope (topic del driver UR);
+                                 # in Gazebo il topic non esiste e il fattore resta 1
+    velocity_feedback_gain: 5.0  # [1/s] solo in modalita' velocity: qd_cmd = qd + k (q - q_misurata),
+                                 # corregge la deriva tra stato integrato e stato reale
+    # ordine dei giunti nel comando (deve coincidere con quello del controller)
+    controller_joints: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint,
+                        wrist_1_joint, wrist_2_joint, wrist_3_joint]
+
+    # ---------------------------------------------------------------------------------
+    # Guadagni
+    # ---------------------------------------------------------------------------------
+    # POSIZIONE: l'errore e' lineare, la dinamica dell'errore e'
+    #   ep_dd + kd_pos ep_d + kp_pos ep = 0
+    # Smorzamento critico con kd = 2*sqrt(kp): con 100 / 20 poli doppi in -10 s^-1
+    # (costante di tempo 0.1 s, errore praticamente nullo in ~0.6 s, nessuna sovraelongazione).
+    kp_pos: 100.0
+    kd_pos: 20.0
+    # ORIENTAMENTO: l'errore a quaternione vale sin(theta/2) r ~ theta/2, e per piccoli errori
+    # eo_d ~ (w_d - w)/2 (Siciliano, eq. 3.137). La dinamica diventa
+    #   eo_dd + kd_ori eo_d + (kp_ori / 2) eo = 0
+    # cioe' la rigidezza effettiva e' META' di kp_ori. Smorzamento critico con kd = sqrt(2*kp):
+    #   - kp_ori 100, kd_ori 20 (valori attuali): zeta ~ 1.41, sovrasmorzato; poli in -2.9 e -17.1,
+    #     costante di tempo lenta ~0.34 s (circa 3 volte la posizione);
+    #   - kp_ori 200, kd_ori 20: critico, poli doppi in -10 come la posizione;
+    #   - kp_ori 100, kd_ori 14.1: critico ma piu' lento, poli doppi in -7.1.
+    # Vale per piccoli errori: per errori grandi contano sin(theta/2) e la saturazione max_ori_error.
+    kp_ori: 200.0
+    kd_ori: 20.0
+
+    # ---------------------------------------------------------------------------------
+    # Pseudo-inversa smorzata (singolarita')
+    # ---------------------------------------------------------------------------------
+    # J# = J^T (J J^T + lambda^2 I)^-1. La manipolabilita' w = sqrt(det(J J^T)) = |det J| si
+    # annulla in TUTTE e tre le singolarita' del UR5e (gomito sin q3 = 0, polso sin q5 = 0, spalla).
+    # Sopra la soglia lambda = 0 (pseudo-inversa esatta); sotto, lambda^2 cresce con continuita':
+    #   lambda^2 = (1 - (w / w_soglia)^2) * lambda_max^2
+    # Le velocita' dei giunti restano limitate, al prezzo di un errore temporaneo nella direzione persa.
+    lambda_max: 0.10
+    manipulability_threshold: 0.03   # nelle pose di scansione e di foto w ~ 0.04-0.10;
+                                     # braccio verticale di initial_positions.yaml: w = 0 (singolare)
+    # Smorzamento nello spazio nullo: -(I - J# J) kd_null qd frena solo i moti dei giunti che non
+    # spostano la camera, cioe' le direzioni singolari (evita derive e oscillazioni vicino alle
+    # singolarita' e con obiettivi irraggiungibili).
+    kd_null: 10.0                    # [1/s]
+
+    # ---------------------------------------------------------------------------------
+    # Saturazione dell'errore usato nella legge
+    # ---------------------------------------------------------------------------------
+    # Con un obiettivo lontano o irraggiungibile l'errore non cresce oltre questi valori:
+    # accelerazioni limitate e niente "strappi". Il riferimento quintico tiene comunque l'errore
+    # piccolo durante il moto, quindi in uso normale la saturazione non interviene.
+    max_pos_error: 0.05     # [m]
+    max_ori_error: 0.30     # [rad] sulla parte vettoriale del quaternione: theta ~ 35 gradi
+
+    # ---------------------------------------------------------------------------------
+    # Rifiuto degli obiettivi fuori portata (singolarita' di gomito)
+    # ---------------------------------------------------------------------------------
+    # Un obiettivo piu' lontano di max_reach dalla spalla (0, 0, shoulder_height) in base_link
+    # viene rifiutato prima di muoversi. Con la camera montata sul supporto la distanza fisica
+    # massima e' ~1.04 m (braccio disteso, singolare): 0.95 lascia margine dal gomito disteso.
+    # Lo stesso criterio lo usa inspection_node per classificare i marker "fuori portata".
+    shoulder_height: 0.1625 # [m] quota dell'asse shoulder_lift rispetto a base_link (DH d1 del UR5e)
+    max_reach: 1.02         # [m]
+
+    # ---------------------------------------------------------------------------------
+    # Protezioni (robot reale)
+    # ---------------------------------------------------------------------------------
+    # Il CLIK integra il proprio stato e manda posizioni: non sa se il robot le segue. Se arriva un
+    # protective stop, o External Control si ferma, il suo modello continuerebbe da solo.
+    # divergence_threshold: se |q_CLIK - q_misurato| supera la soglia [rad] il CLIK si riporta sullo
+    #   stato misurato, annulla l'obiettivo e non pubblica comandi in quel ciclo. 0.0 = spento.
+    #   Valori tipici per il robot reale: 0.1 (a 100% lo scarto normale e' ~0.02 rad, a slider 10% ~0.016).
+    divergence_threshold: 0.1
+    # Gate sul programma del robot: con true, finche' External Control non e' in esecuzione il CLIK segue
+    # la posa MISURATA (obiettivo annullato) e pubblica quella; al via del programma il primo comando e' la
+    # posizione reale, quindi nessun salto ("External Control speed limit"). Serve il topic del driver UR
+    # (RELIABLE + TRANSIENT_LOCAL). In Gazebo non esiste: nel file della simulazione resta false.
+    gate_on_program_running: true
+    program_running_topic: /io_and_status_controller/robot_program_running
+    # Limiti dei giunti con margine: il CLIK si ferma sullo stato misurato se un giunto entra nel
+    # margine muovendosi verso il limite (uscire dal margine e' sempre possibile). Ordine dei valori =
+    # controller_joints [pan, lift, elbow, wrist1, wrist2, wrist3]; metti qui i limiti della
+    # configurazione di sicurezza del robot (Safety -> Joint Limits), in rad.
+    use_joint_limits: true
+    joint_limit_margin: 0.1                                   # [rad]
+    joint_lower_limits: [-6.2832, -6.2832, -6.2832, -6.2832, -6.2832, -6.2832]
+    joint_upper_limits: [ 6.2832,  6.2832,  6.2832,  6.2832,  6.2832,  6.2832]
+
+    # ---------------------------------------------------------------------------------
+    # Limiti sui giunti (applicati a ogni passo, dopo la legge di controllo)
+    # ---------------------------------------------------------------------------------
+    max_joint_vel: 1.0      # [rad/s]   (prime prove: 0.5)
+    max_joint_acc: 4.0      # [rad/s^2] (prime prove: 2.0)
+
+    # ---------------------------------------------------------------------------------
+    # Riferimento punto-punto: profilo quintico s(tau) = 10 tau^3 - 15 tau^4 + 6 tau^5
+    # ---------------------------------------------------------------------------------
+    # Posizione in linea retta, orientamento con SLERP; velocita' e accelerazione nulle agli
+    # estremi. La durata si adatta allo spostamento:
+    #   T = max(min_duration, 1.875 * distanza / max_lin_vel, 1.875 * angolo / max_ang_vel)
+    # (1.875 = picco della velocita' normalizzata del quintico: cosi' la velocita' massima
+    #  lungo il percorso non supera max_lin_vel / max_ang_vel)
+    max_lin_vel: 0.15       # [m/s]   anche velocita' massima del riferimento in inseguimento
+                            # prime prove sul robot reale: 0.05
+    max_ang_vel: 0.6        # [rad/s] idem   (prime prove: 0.3)
+    min_duration: 1.0       # [s]
+
+    # ---------------------------------------------------------------------------------
+    # Inseguimento (obiettivi su /clik/track_pose)
+    # ---------------------------------------------------------------------------------
+    # Il riferimento segue l'ultimo obiettivo ricevuto x_t con un filtro del secondo ordine
+    # criticamente smorzato (poli doppi in -w), invece di far ripartire il quintico:
+    #   pdd_d = w^2 (p_t - p_d) - 2 w pd_d          (posizione)
+    #   wd_d  = w^2 phi - 2 w w_d                   (orientamento, phi = angolo*asse da R_d a R_t)
+    # con velocita' limitate da max_lin_vel / max_ang_vel e accelerazioni dai valori qui sotto.
+    # Scelta di w (compromesso):
+    #   - assestamento dopo un gradino ~ 4.7 / w     (w = 4 -> ~1.2 s)
+    #   - ritardo a regime dietro a un obiettivo che si muove a velocita' v: 2 v / w
+    #     (w = 4, v = 5 cm/s -> ~2.5 cm; 10 deg/s di rotazione -> ~5 deg)
+    #   - w piu' alto = meno ritardo ma piu' rumore della stima del marker passato al braccio
+    #     (la camera aggiorna l'obiettivo a 15 Hz: tenere w ben sotto 15 rad/s)
+    track_omega: 4.0          # [rad/s]
+    track_max_lin_acc: 0.5    # [m/s^2]
+    track_max_ang_acc: 2.0    # [rad/s^2]

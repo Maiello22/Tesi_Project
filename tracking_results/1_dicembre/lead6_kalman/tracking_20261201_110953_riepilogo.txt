@@ -1,0 +1,16 @@
+Inseguimento del marker 202 - fine: il cartello si e' fermato (fine della traiettoria)
+Righe registrate: 964 (0.0-64.2 s)
+Finestra di valutazione: t = 10.1-64.2 s, 812 righe, marker visto nel 100% del tempo
+errore                    media      RMS      95%      max
+err_pos_mm                10.35    12.69    24.11    45.16
+err_lat_mm                10.27    12.65    24.08    45.15
+err_dist_mm               -0.80     0.96     0.08     1.09
+err_ang_deg                0.15     0.18     0.34     0.59
+err_stima_marker_mm        6.31     9.62    24.31    42.68
+Rilevazioni ricevute / usate: 397 / 397
+TF in ritardo (recuperate, perse): 158 (158, 0)
+Marker persi: 0
+Rilevazioni scartate come salti: 6
+Riagganci da zero: 0
+Stime della normale: 0
+File CSV: /home/user/ros2_ws/src/tracking_results/tracking_20261201_110953.csv

@@ -1,0 +1,6 @@
+id,fase,n_rilevazioni,n_stereo_vicine,distanza_camera_marker_m,normale_imbardata_deg,normale_imbardata_std,normale_beccheggio_deg,normale_beccheggio_std,normale_err_cam_x_deg,normale_err_cam_y_deg,pos_err_cam_x_mm,pos_err_cam_y_mm,pos_err_cam_z_mm,asse_camera_imbardata_deg,asse_camera_beccheggio_deg,cam_x_m,cam_y_m,cam_z_m
+201,tappa 2/3,5,4,0.3963,1.393,2.785,0.839,1.765,1.4,-0.836,-0.55,-1.01,-0.42,0.247,0.827,0.2088,0.7441,0.4941
+201,tappa 3/3,5,5,0.3014,0.165,0.0,0.581,0.0,-0.144,-0.587,-0.9,-0.78,1.01,0.247,0.827,0.1588,0.8264,0.4967
+201,tappa 3/3,5,4,0.2998,-0.187,0.269,-1.806,1.44,0.731,1.662,-0.75,-0.37,-0.64,0.247,0.827,0.1588,0.8264,0.4967
+203,obliqua +30,5,4,0.4509,0.076,0.131,-0.525,0.201,0.313,0.436,-1.04,-1.06,2.57,29.77,-0.172,-0.3413,0.1845,0.9027
+203,tappa 3/3,5,3,0.3001,-2.659,2.976,1.073,1.071,-2.657,-1.084,-1.27,-0.87,1.04,-0.124,0.093,-0.5806,0.151,0.9008

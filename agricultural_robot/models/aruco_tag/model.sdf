@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sdf version="1.9">
+  <!--
+    Cartello ArUco 201 con asta lunga, per il robot montato sul tavolo (piano a 0.73 m).
+    Centro del marker a 1.23 m da terra = 0.73 (piano del tavolo) + 0.50 sopra base_link.
+    Origine del modello = punto in cui il palo tocca il pavimento (Z = 0): nel mondo si usa z = 0, senza appoggi.
+    Il marker guarda verso -X del modello: nel mondo si orienta solo con lo yaw.
+    Per cambiare altezza: sostituire 1.23 (centro marker), 0.615 (meta' asta) e la lunghezza 1.23 dell'asta.
+  -->
+  <model name="aruco_tag">
+    <static>true</static>
+    <link name="link">
+
+      <visual name="base_visual">
+        <pose>0.03 0 0.005 0 0 0</pose>
+        <geometry><box><size>0.16 0.16 0.01</size></box></geometry>
+        <material>
+          <ambient>0.25 0.25 0.25 1</ambient>
+          <diffuse>0.3 0.3 0.3 1</diffuse>
+        </material>
+      </visual>
+
+      <visual name="pole_visual">
+        <pose>0.03 0 0.615 0 0 0</pose>
+        <geometry><cylinder><radius>0.02</radius><length>1.23</length></cylinder></geometry>
+        <material>
+          <ambient>0.3 0.3 0.3 1</ambient>
+          <diffuse>0.4 0.4 0.4 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+        </material>
+      </visual>
+
+      <visual name="board_visual">
+        <pose>0 0 1.23 0 0 0</pose>
+        <geometry><box><size>0.03 0.2 0.2</size></box></geometry>
+        <material>
+          <ambient>0.45 0.25 0.1 1</ambient>
+          <diffuse>0.55 0.3 0.12 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+        </material>
+      </visual>
+
+      <visual name="aruco_visual">
+        <pose>-0.016 0 1.23 0 1.5708 3.14159</pose>
+        <geometry>
+          <plane><normal>0 0 1</normal><size>0.12 0.12</size></plane>
+        </geometry>
+        <material>
+          <diffuse>1 1 1 1</diffuse>
+          <specular>0.2 0.2 0.2 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>model://aruco_tag/aruco_tag.png</albedo_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+
+      <collision name="base_collision">
+        <pose>0.03 0 0.005 0 0 0</pose>
+        <geometry><box><size>0.16 0.16 0.01</size></box></geometry>
+      </collision>
+      <collision name="pole_collision">
+        <pose>0.03 0 0.615 0 0 0</pose>
+        <geometry><cylinder><radius>0.02</radius><length>1.23</length></cylinder></geometry>
+      </collision>
+      <collision name="board_collision">
+        <pose>0 0 1.23 0 0 0</pose>
+        <geometry><box><size>0.03 0.2 0.2</size></box></geometry>
+      </collision>
+
+    </link>
+  </model>
+</sdf>
